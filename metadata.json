@@ -1,0 +1,6 @@
+{
+  "name": "KiraKuasa — Pasaran Sewa Kuasa PC & GPU Jarak Jauh",
+  "description": "Platform peer-to-peer marketplace untuk penyewaan kuasa pemprosesan PC dan laptop secara jarak jauh dengan sistem Dompet Kredit Prabayar dan Sesi Fleksibel Pay-As-You-Go.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
