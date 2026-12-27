@@ -1,5 +1,5 @@
 interface DuitNowQRPlaceholderProps {
-  amount: number;
+  amount?: number;
 }
 
 export function DuitNowQRPlaceholder({ amount }: DuitNowQRPlaceholderProps) {
@@ -47,10 +47,7 @@ export function DuitNowQRPlaceholder({ amount }: DuitNowQRPlaceholderProps) {
           HOMURA KING (AZFAR)
         </p>
         <p className="mt-0.5 text-[11px] text-slate-500">
-          Sila masukkan jumlah tepat semasa membuat pindahan:
-        </p>
-        <p className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900">
-          RM{amount.toFixed(2)}
+          Imbas kod QR di atas dan muat naik resit pembayaran.
         </p>
       </div>
     </div>
