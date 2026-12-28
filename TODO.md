@@ -1,3 +1,5 @@
+#Semua tertera ini adalah perancangan masa hadapan
+
 Sambungan Remote ($0)
 
 • Untuk Gaming & Workstation (Paparan Skrin / Low-Latency):
