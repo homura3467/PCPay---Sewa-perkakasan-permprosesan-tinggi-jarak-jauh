@@ -1,12 +1,12 @@
 {
-  "projectId": "...",
-  "appId": "...",
-  "apiKey": "...",
-  "authDomain": "...",
-  "firestoreDatabaseId": "...",
-  "storageBucket": "...",
-  "messagingSenderId": "...",
+  "projectId": "seismic...",
+  "appId": "1:11...",
+  "apiKey": "AIzaS...",
+  "authDomain": "seismic...firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-pcpaysewakuasape-...",
+  "storageBucket": "seismic...firebasestorage.app",
+  "messagingSenderId": "113...",
   "measurementId": "",
-  "oAuthClientId": "...",
+  "oAuthClientId": "113....apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }
