@@ -1,35 +1,5 @@
 #Semua tertera ini adalah perancangan masa hadapan
 
-Sambungan Remote ($0)
-
-• Untuk Gaming & Workstation (Paparan Skrin / Low-Latency):
-	• Guna Sunshine (dipasang di PC host) + Moonlight (digunakan oleh penyewa). Kedua-duanya 100% percuma, sumber terbuka, dan menyokong streaming 4K 120fps dengan latency sangat rendah (setanding atau lebih laju daripada Parsec).
-	• Sebagai alternatif paling ringkas untuk kerja biasa: Guna RustDesk Open Source dengan pelayan self-hosted percuma (hbbs & hbbr).
-• Untuk AI & Awan (Terminal / Jupyter Notebook / Coding):
-	• Penyewa tak perlukan paparan skrin penuh. Cukup beri akses SSH atau JupyterLab melalui web browser yang jauh lebih ringan dan percuma sepenuhnya.
-
-2. Rangkaian & Keselamatan ($0)
-
-Daripada guna port forwarding yang bahaya atau bayar static IP, guna perkhidmatan terowong (tunneling) percuma:
-• Tailscale / ZeroTier: Pelan percuma membolehkan sehingga 100 peranti bersambung dalam rangkaian peribadi maya (mesh VPN) yang disulitkan (encrypted).
-• Cloudflare Tunnel: Percuma tanpa had untuk dedahkan akses SSH atau JupyterLab penyewa ke internet secara selamat tanpa mendedahkan alamat IP sebenar rumah host.
-
-3. Pengasingan Sistem & Pengesanan Spesifikasi ($0)
-
-• Pengasingan (Sandbox): Guna Docker Engine (percuma di Linux, atau melalui WSL2 di Windows) untuk asingkan kerja penyewa daripada fail peribadi host.
-• Pengesan Spesifikasi & Auto-Tiering: Guna skrip Python (psutil, GPUtil, py-cpuinfo) untuk imbas perkakasan dan melabel tier (Gaming, Workstation, AI, Awan) secara automatik.
-• Auto-Cutoff (Putus Sambungan Automatik): Skrip ejen yang sama akan pantau masa sewaan daripada pangkalan data kau (contohnya Supabase / Firebase pelan percuma) dan terus matikan proses Sunshine/RustDesk/Docker sebaik sahaja masa tamat.
-
-Ringkasan Seni Bina $0 (Zero-Cost Architecture)
-
-
-Fungsi Sistem	Pilihan Berbayar (Elakkan)	Alternatif $0 (Sumber Terbuka / Percuma)
-Remote Desktop (Gaming/GUI)	Parsec Teams ($30+/bln)	Sunshine + Moonlight atau RustDesk OSS
-Akses AI & Coding	AWS / RunPod	Docker + SSH / JupyterLab
-Keselamatan Rangkaian	Static IP / VPN Berbayar	Tailscale / Cloudflare Tunnel
-Imbasan Spesifikasi & Auto-Tier	Semakan Manual	Skrip Ejen Python (psutil + nvidia-smi)
-Hosting Web & Database	VPS Berbayar	Render + Supabase / Firebase (Pelan Percuma)
-
 Ringkasan Seni Bina $0 (Zero-Cost Architecture)Eksport ke Helaian
 Dengan seni bina $0 ini, margin komisen 10–15% yang kau rancang akan jadi untung bersih hampir 100% sebab kau tak perlu tanggung kos tetap bulanan setiap kali ada pengguna baru masuk.
 
