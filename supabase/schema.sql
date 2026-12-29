@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS public.flexible_sessions (
 
 CREATE TABLE IF NOT EXISTS public.media_uploads (
   id SERIAL PRIMARY KEY,
-  owner_id INTEGER NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  uploader_id INTEGER NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   purpose TEXT NOT NULL CHECK (purpose IN ('proof', 'receipt')),
   mime_type TEXT NOT NULL,
   data_base64 TEXT NOT NULL,

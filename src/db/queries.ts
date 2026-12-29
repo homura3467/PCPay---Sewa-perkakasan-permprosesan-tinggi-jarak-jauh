@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
-import { db } from './index.ts';
+import { db, isDatabaseConfigured } from './index.ts';
 import {
   flexibleSessions,
   listings,
@@ -61,6 +61,7 @@ export async function getOrCreateProfile(
 }
 
 export async function getApprovedMarketplaceListings() {
+  if (!isDatabaseConfigured) return [];
   try {
     return await db
       .select({
@@ -92,6 +93,9 @@ export async function getApprovedMarketplaceListings() {
 }
 
 export async function getWalletSummary(userId: number) {
+  if (!isDatabaseConfigured) {
+    return { profile: null, transactions: [], totalEarnings: 0, pendingPayouts: 0 };
+  }
   try {
     const [profile] = await db
       .select({
@@ -154,6 +158,7 @@ export async function getWalletSummary(userId: number) {
 }
 
 export async function getHostDashboardData(hostId: number) {
+  if (!isDatabaseConfigured) return { listings: [], sessions: [] };
   try {
     const hostListings = await db
       .select()
@@ -197,6 +202,7 @@ export async function getHostDashboardData(hostId: number) {
 }
 
 export async function getUserSessions(userId: number) {
+  if (!isDatabaseConfigured) return [];
   try {
     return await db
       .select({
@@ -234,6 +240,7 @@ export async function getUserSessions(userId: number) {
 }
 
 export async function getSessionDetail(sessionId: number, viewerId: number, isAdmin: boolean) {
+  if (!isDatabaseConfigured) return null;
   try {
     const [row] = await db
       .select({
@@ -448,6 +455,13 @@ export async function endFlexibleSessionAtomic(
 }
 
 export async function getAdminOverview() {
+  if (!isDatabaseConfigured) {
+    return {
+      listings: [],
+      transactions: [],
+      stats: { totalCommission: 0, completedSessions: 0, activeSessions: 0 },
+    };
+  }
   try {
     const allListings = await db
       .select({

@@ -26,7 +26,7 @@ export function DuitNowQRPlaceholder({ amount }: DuitNowQRPlaceholderProps) {
         className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 active:scale-95"
       >
         <svg
-          xmlns="http://w3.org"
+          xmlns="http://www.w3.org/2000/svg"
           className="h-3.5 w-3.5 text-[#ED006C]"
           fill="none"
           viewBox="0 0 24 24"

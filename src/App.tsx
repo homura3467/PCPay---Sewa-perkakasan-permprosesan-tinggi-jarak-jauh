@@ -53,7 +53,7 @@ export default function App() {
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    if (!auth.currentUser) {
+    if (!auth?.currentUser) {
       setProfile(null);
       return;
     }
@@ -72,6 +72,11 @@ export default function App() {
   }, [fetchMarketplace]);
 
   useEffect(() => {
+    if (!auth) {
+      setProfile(null);
+      setAuthReady(true);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (user) {
         await refreshProfile();
@@ -85,6 +90,10 @@ export default function App() {
   }, [refreshProfile]);
 
   const handleLogin = async () => {
+    if (!auth) {
+      notify('info', 'Log masuk belum tersedia kerana konfigurasi Firebase belum ditetapkan.');
+      return;
+    }
     setAuthLoading(true);
     try {
       await signInWithGoogle();
@@ -92,7 +101,11 @@ export default function App() {
       notify('success', 'Berjaya log masuk ke akaun KiraKuasa anda.');
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
-      if (code !== 'auth/popup-closed-by-user') {
+      if (code === 'auth/unauthorized-domain') {
+        notify('error', 'Domain ini belum dibenarkan dalam tetapan Firebase Auth.');
+      } else if (code === 'auth/popup-blocked') {
+        notify('error', 'Tetingkap log masuk disekat oleh pelayar. Sila benarkan pop-up.');
+      } else if (code !== 'auth/popup-closed-by-user') {
         notify('error', 'Log masuk dibatalkan atau gagal. Sila cuba lagi.');
       }
     } finally {

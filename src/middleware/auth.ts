@@ -36,6 +36,11 @@ export const requireAuth = async (
     return;
   }
 
+  if (!adminAuth) {
+    res.status(503).json({ error: 'Pengesahan Firebase belum dikonfigurasi pada pelayan.' });
+    return;
+  }
+
   try {
     const decoded = await adminAuth.verifyIdToken(token);
     req.user = decoded;

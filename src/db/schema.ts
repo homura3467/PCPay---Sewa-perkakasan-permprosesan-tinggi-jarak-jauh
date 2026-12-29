@@ -82,7 +82,7 @@ export const flexibleSessions = pgTable('flexible_sessions', {
 
 export const mediaUploads = pgTable('media_uploads', {
   id: serial('id').primaryKey(),
-  ownerId: integer('owner_id')
+  ownerId: integer('uploader_id')
     .references(() => profiles.id, { onDelete: 'cascade' })
     .notNull(),
   purpose: text('purpose').notNull(), // 'proof' | 'receipt'
