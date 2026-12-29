@@ -454,6 +454,99 @@ export async function endFlexibleSessionAtomic(
   }
 }
 
+/**
+ * Automatically terminates active sessions that have exceeded maxSessionHours
+ * or exhausted the renter's prepaid wallet balance. Safe to invoke on reads
+ * because endFlexibleSessionAtomic uses conditional status='active' updates.
+ */
+export async function enforceExpiredSessions(): Promise<number> {
+  if (!isDatabaseConfigured) return 0;
+  try {
+    const activeRows = await db
+      .select({
+        id: flexibleSessions.id,
+        hostId: flexibleSessions.hostId,
+        hourlyRate: flexibleSessions.hourlyRate,
+        maxSessionHours: flexibleSessions.maxSessionHours,
+        startedAt: flexibleSessions.startedAt,
+        renterBalance: profiles.walletBalance,
+      })
+      .from(flexibleSessions)
+      .innerJoin(profiles, eq(flexibleSessions.renterId, profiles.id))
+      .where(eq(flexibleSessions.status, 'active'))
+      .limit(50);
+
+    const nowMs = Date.now();
+    let endedCount = 0;
+
+    for (const row of activeRows) {
+      if (!row.startedAt) continue;
+      const elapsedMs = Math.max(0, nowMs - new Date(row.startedAt).getTime());
+      const maxMs = row.maxSessionHours * 60 * 60 * 1000;
+      const totalMinutes = Math.max(1, Math.ceil(elapsedMs / 60000));
+      const estimatedCharge = (totalMinutes / 60) * Number(row.hourlyRate);
+      const balance = Number(row.renterBalance);
+
+      if (elapsedMs >= maxMs || estimatedCharge >= balance) {
+        try {
+          const result = await endFlexibleSessionAtomic(row.id, row.hostId, true);
+          if (!('error' in result)) endedCount += 1;
+        } catch (err) {
+          console.error(`Auto-cutoff failed for session #${row.id}:`, err);
+        }
+      }
+    }
+
+    return endedCount;
+  } catch (error) {
+    console.error('enforceExpiredSessions error:', error);
+    return 0;
+  }
+}
+
+export async function getListingAndActiveSessionForAgent(listingId: number) {
+  if (!isDatabaseConfigured) return null;
+  try {
+    const [listing] = await db
+      .select({
+        id: listings.id,
+        hostId: listings.hostId,
+        isAvailable: listings.isAvailable,
+        status: listings.status,
+      })
+      .from(listings)
+      .where(eq(listings.id, listingId))
+      .limit(1);
+
+    if (!listing) return null;
+
+    const [activeSession] = await db
+      .select({
+        id: flexibleSessions.id,
+        hourlyRate: flexibleSessions.hourlyRate,
+        maxSessionHours: flexibleSessions.maxSessionHours,
+        remoteSoftware: flexibleSessions.remoteSoftware,
+        startedAt: flexibleSessions.startedAt,
+        renterBalance: profiles.walletBalance,
+      })
+      .from(flexibleSessions)
+      .innerJoin(profiles, eq(flexibleSessions.renterId, profiles.id))
+      .where(
+        and(
+          eq(flexibleSessions.listingId, listingId),
+          eq(flexibleSessions.hostId, listing.hostId),
+          eq(flexibleSessions.status, 'active'),
+        ),
+      )
+      .limit(1);
+
+    return { listing, activeSession: activeSession ?? null };
+  } catch (error) {
+    console.error('Agent status query failed:', error);
+    throw new Error('Gagal menyemak status ejen.', { cause: error });
+  }
+}
+
 export async function getAdminOverview() {
   if (!isDatabaseConfigured) {
     return {

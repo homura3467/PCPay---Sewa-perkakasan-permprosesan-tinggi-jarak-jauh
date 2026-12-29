@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { authFetch } from '../lib/firebase.ts';
 import {
@@ -153,6 +153,7 @@ export function SessionRoomView({
   const [ending, setEnding] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const autoCutoffTriggeredRef = useRef(false);
 
   const loadSession = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -227,6 +228,43 @@ export function SessionRoomView({
     }
   };
 
+  const activeElapsedSeconds =
+    session?.status === 'active' && session.startedAt
+      ? Math.max(0, (nowMs - new Date(session.startedAt).getTime()) / 1000)
+      : 0;
+  const activeRenterWallet =
+    session && profile.id === session.renterId
+      ? profile.walletBalance
+      : (session?.renterBalance ?? 0);
+  const activeMaxDurationSeconds = session ? session.maxSessionHours * 3600 : 0;
+  const activeMaxWalletSeconds =
+    session && session.hourlyRate > 0
+      ? Math.floor((activeRenterWallet / session.hourlyRate) * 3600)
+      : 0;
+  const activeAutoCutoffLimit = Math.max(
+    0,
+    Math.min(activeMaxDurationSeconds, activeMaxWalletSeconds),
+  );
+  const activeSecondsUntilCutoff = Math.max(0, activeAutoCutoffLimit - activeElapsedSeconds);
+
+  // Trigger Auto-Cutoff once when active session reaches maxSessionHours or wallet limit
+  useEffect(() => {
+    if (
+      session?.status === 'active' &&
+      activeSecondsUntilCutoff <= 0 &&
+      activeElapsedSeconds >= 60 &&
+      !ending &&
+      !autoCutoffTriggeredRef.current
+    ) {
+      autoCutoffTriggeredRef.current = true;
+      onNotify(
+        'info',
+        'Had masa atau baki dompet telah dicapai. Auto-Cutoff sedang menamatkan sesi.',
+      );
+      void handleEndSession();
+    }
+  }, [session?.status, activeSecondsUntilCutoff, activeElapsedSeconds, ending]);
+
   if (loading) {
     return (
       <div className="h-72 animate-pulse rounded-xl border border-slate-800 bg-[#111827]" />
@@ -249,22 +287,19 @@ export function SessionRoomView({
   }
 
   const isRenter = profile.id === session.renterId;
-  const elapsedSeconds =
-    session.status === 'active' && session.startedAt
-      ? Math.max(0, (nowMs - new Date(session.startedAt).getTime()) / 1000)
-      : 0;
+  const elapsedSeconds = activeElapsedSeconds;
   const elapsedMinutesForEstimate = Math.max(1, Math.ceil(elapsedSeconds / 60));
   const estimatedCharge =
     session.status === 'active'
       ? Math.round((elapsedMinutesForEstimate / 60) * session.hourlyRate * 100) / 100
       : 0;
-  const renterWalletNow = isRenter
-    ? profile.walletBalance
-    : (session.renterBalance ?? 0);
+  const renterWalletNow = activeRenterWallet;
   const remainingBalance = Math.max(0, renterWalletNow - estimatedCharge);
   const minutesLeft =
     session.hourlyRate > 0 ? (remainingBalance / session.hourlyRate) * 60 : 0;
-  const lowBalanceWarning = session.status === 'active' && isRenter && minutesLeft < 15;
+  const secondsUntilCutoff = activeSecondsUntilCutoff;
+  const lowBalanceWarning =
+    session.status === 'active' && isRenter && (minutesLeft < 15 || secondsUntilCutoff < 900);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -363,22 +398,32 @@ export function SessionRoomView({
         {/* ACTIVE SESSION LIVE TIMER */}
         {session.status === 'active' && (
           <div className="space-y-6 pt-6">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
                 <p className="text-xs text-slate-400">Tempoh berjalan</p>
-                <p className="mt-1 font-mono text-3xl font-bold text-cyan-300 tabular-nums">
+                <p className="mt-1 font-mono text-2xl font-bold text-cyan-300 tabular-nums">
                   {formatDurationHMS(elapsedSeconds)}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
+                <p className="text-xs text-slate-400">Auto-Cutoff berbaki</p>
+                <p
+                  className={`mt-1 font-mono text-2xl font-bold tabular-nums ${
+                    secondsUntilCutoff < 900 ? 'text-amber-300' : 'text-slate-100'
+                  }`}
+                >
+                  {formatDurationHMS(secondsUntilCutoff)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
                 <p className="text-xs text-slate-400">Anggaran caj semasa</p>
-                <p className="mt-1 font-mono text-3xl font-bold text-white tabular-nums">
+                <p className="mt-1 font-mono text-2xl font-bold text-white tabular-nums">
                   {formatRM(estimatedCharge)}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
                 <p className="text-xs text-slate-400">Anggaran baki selepas caj</p>
-                <p className="mt-1 font-mono text-3xl font-bold text-emerald-400 tabular-nums">
+                <p className="mt-1 font-mono text-2xl font-bold text-emerald-400 tabular-nums">
                   {formatRM(remainingBalance)}
                 </p>
               </div>

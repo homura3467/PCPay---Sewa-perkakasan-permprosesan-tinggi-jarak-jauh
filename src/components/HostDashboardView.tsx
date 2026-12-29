@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Upload } from 'lucide-react';
+import { Copy, Upload } from 'lucide-react';
 import { authFetch } from '../lib/firebase.ts';
 import {
   fileToCompressedDataUrl,
@@ -10,6 +10,12 @@ import {
   TIER_LABELS,
 } from '../lib/format.ts';
 import type { FlexibleSession, Listing, TierType } from '../types.ts';
+import {
+  computeAutoTier,
+  parseAgentSpecJson,
+  REMOTE_SOFTWARE_OPTIONS,
+  USE_CASE_LABEL,
+} from '../lib/tiering.ts';
 import { HostHelperScripts } from './HostHelperScripts.tsx';
 
 interface HostDashboardViewProps {
@@ -38,7 +44,39 @@ export function HostDashboardView({
   const [maxSessionHours, setMaxSessionHours] = useState('6');
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreview, setProofPreview] = useState<string | null>(null);
+  const [agentJson, setAgentJson] = useState('');
   const [creating, setCreating] = useState(false);
+
+  const liveTierPreview = computeAutoTier({ cpu, gpu, ram, fallbackTier: tier });
+
+  const handleApplyAgentJson = () => {
+    const parsed = parseAgentSpecJson(agentJson);
+    if (!parsed) {
+      onNotify(
+        'error',
+        'Format JSON tidak sah. Tampal output terus daripada kiraKuasa_agent.py.',
+      );
+      return;
+    }
+    if (parsed.cpu) setCpu(parsed.cpu);
+    if (parsed.gpu) setGpu(parsed.gpu);
+    if (parsed.ram) setRam(parsed.ram);
+    if (parsed.internetSpeed) setInternetSpeed(parsed.internetSpeed);
+    const detected = computeAutoTier({
+      cpu: parsed.cpu,
+      gpu: parsed.gpu,
+      ram: parsed.ram,
+      cpuCores: parsed.cpuCores,
+      gpuVramGb: parsed.gpuVramGb,
+      ramGb: parsed.ramGb,
+    });
+    setTier(detected.recommendedTier);
+    setAgentJson('');
+    onNotify(
+      'success',
+      `Spesifikasi diisi & dilabel automatik: ${detected.categories.map((c) => USE_CASE_LABEL[c]).join(', ')}.`,
+    );
+  };
 
   // Incoming session acceptance form state keyed by session ID
   const [softwareById, setSoftwareById] = useState<Record<number, string>>({});
@@ -180,6 +218,27 @@ export function HostDashboardView({
     }
   };
 
+  const handleCopyAgentCommand = async (listing: Listing) => {
+    try {
+      const res = await authFetch(`/api/host/listings/${listing.id}/agent-token`);
+      const data = await res.json();
+      if (!res.ok || !data.token) {
+        throw new Error(data.error || 'Gagal mendapatkan token ejen.');
+      }
+      const cmd = `python kiraKuasa_agent.py --watch --url ${window.location.origin} --listing ${listing.id} --token ${data.token}`;
+      await navigator.clipboard.writeText(cmd);
+      onNotify(
+        'success',
+        `Arahan daemon Auto-Cutoff untuk "${listing.title}" telah disalin ke papan keratan.`,
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menyalin arahan ejen.',
+      );
+    }
+  };
+
   const waitingSessions = sessions.filter((s) => s.status === 'waiting_host');
   const otherSessions = sessions.filter((s) => s.status !== 'waiting_host');
 
@@ -286,11 +345,11 @@ export function HostDashboardView({
                       }
                       className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
                     >
-                      <option value="RustDesk">RustDesk</option>
-                      <option value="Parsec">Parsec</option>
-                      <option value="Moonlight">Moonlight</option>
-                      <option value="AnyDesk">AnyDesk</option>
-                      <option value="Lain-lain">Lain-lain</option>
+                      {REMOTE_SOFTWARE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -360,7 +419,30 @@ export function HostDashboardView({
             <h2 className="text-lg font-semibold text-white">Tambah Perkakasan Baharu</h2>
             <p className="mt-1 text-xs text-slate-400">
               Admin akan menyemak tangkap layar Task Manager sebelum menyenaraikan PC anda.
+              Kategori kegunaan (AI, Workstation, Gaming, Awan) dilabel secara automatik.
             </p>
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+            <label className="block text-xs font-medium text-emerald-300">
+              Import Pantas dari kiraKuasa_agent.py (pilihan)
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <textarea
+                rows={2}
+                value={agentJson}
+                onChange={(e) => setAgentJson(e.target.value)}
+                placeholder='{"cpu":"Ryzen 9 7950X (16C)","gpu":"RTX 4090 24GB","ram":"64GB RAM"}'
+                className="min-h-[42px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleApplyAgentJson}
+                className="shrink-0 self-start rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+              >
+                Auto-Isi
+              </button>
+            </div>
           </div>
 
           <div>
@@ -467,6 +549,16 @@ export function HostDashboardView({
             </div>
           </div>
 
+          <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 px-3.5 py-2.5 text-xs">
+            <span className="text-slate-400">Label Auto-Tier dikesan: </span>
+            <span className="font-medium text-cyan-300">
+              {liveTierPreview.categories.map((c) => USE_CASE_LABEL[c]).join(' · ')}
+            </span>
+            <span className="ml-2 text-slate-500">
+              (Cadangan: {TIER_LABELS[liveTierPreview.recommendedTier]})
+            </span>
+          </div>
+
           <div>
             <label className="block text-xs font-medium text-slate-300">
               Gambar bukti (Task Manager screenshot)
@@ -546,17 +638,28 @@ export function HostDashboardView({
                         {formatRM(item.hourlyRate)}/j
                       </span>
                       {item.status === 'approved' && (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAvailability(item)}
-                          className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                            item.isAvailable
-                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                              : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {item.isAvailable ? 'Aktif' : 'Disembunyikan'}
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyAgentCommand(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-500/50 hover:text-cyan-300"
+                            title="Salin arahan daemon Auto-Cutoff kiraKuasa_agent.py"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            Ejen
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAvailability(item)}
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                              item.isAvailable
+                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                                : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {item.isAvailable ? 'Aktif' : 'Disembunyikan'}
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>

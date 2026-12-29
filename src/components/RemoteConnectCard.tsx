@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy, Download, ExternalLink, Eye, EyeOff, Terminal } from 'lucide-react';
+import { isSafeHttpUrl } from '../lib/tiering.ts';
 
 interface RemoteConnectCardProps {
   software: string | null;
@@ -47,23 +48,40 @@ export function RemoteConnectCard({
   const [showPassword, setShowPassword] = useState(false);
 
   const labelSoftware = software || 'RustDesk';
-  const isRustDesk = labelSoftware.toLowerCase().includes('rustdesk');
-  const isParsec = labelSoftware.toLowerCase().includes('parsec');
+  const lowerSw = labelSoftware.toLowerCase();
+  const isRustDesk = lowerSw.includes('rustdesk');
+  const isParsec = lowerSw.includes('parsec');
+  const isMoonlight = lowerSw.includes('moonlight') || lowerSw.includes('sunshine');
+  const isSshJupyter = lowerSw.includes('ssh') || lowerSw.includes('jupyter');
 
-  const cleanId = remoteId.replace(/\s+/g, '');
+  const cleanId = remoteId.replace(/[^a-zA-Z0-9._-]/g, '');
   const rustDeskDeepLink = isRustDesk && cleanId ? `rustdesk://${cleanId}` : null;
+  const safeRemoteWebUrl =
+    isSshJupyter && isSafeHttpUrl(remoteId) ? remoteId.trim() : null;
 
   const downloadInfo = isParsec
     ? {
         name: 'Parsec',
         url: 'https://parsec.app/downloads',
-        note: 'Muat turun perisian Parsec untuk penstriman desktop berlatensi rendah.',
+        note: 'Muat turun perisian Parsec (had percuma untuk kegunaan bukan komersial).',
       }
-    : {
-        name: 'RustDesk',
-        url: 'https://github.com/rustdesk/rustdesk/releases',
-        note: 'Muat turun perisian percuma RustDesk (mudah alih, tanpa perlu pasang).',
-      };
+    : isMoonlight
+      ? {
+          name: 'Moonlight',
+          url: 'https://moonlight-stream.org/',
+          note: 'Sumber terbuka percuma ($0) untuk penstriman 4K 120fps latensi rendah dari Sunshine host.',
+        }
+      : isSshJupyter
+        ? {
+            name: 'Tailscale',
+            url: 'https://tailscale.com/download',
+            note: 'Untuk akses AI & Coding melalui terminal SSH atau pelayar JupyterLab (Cloudflare Tunnel / Tailscale).',
+          }
+        : {
+            name: 'RustDesk',
+            url: 'https://github.com/rustdesk/rustdesk/releases',
+            note: 'Muat turun perisian sumber terbuka percuma RustDesk (mudah alih, tanpa perlu pasang).',
+          };
 
   const copyText = async (value: string, key: 'id' | 'pass' | 'raw') => {
     if (!value) return;
@@ -213,7 +231,7 @@ export function RemoteConnectCard({
         )}
       </div>
 
-      {/* Langkah 3: Lancar terus (deep link RustDesk jika berkenaan) */}
+      {/* Langkah 3: Lancar terus (deep link RustDesk / pautan JupyterLab selamat) */}
       {rustDeskDeepLink ? (
         <div className="space-y-2 pt-1">
           <a
@@ -230,10 +248,26 @@ export function RemoteConnectCard({
             diminta kata laluan.
           </p>
         </div>
+      ) : safeRemoteWebUrl ? (
+        <div className="space-y-2 pt-1">
+          <a
+            href={safeRemoteWebUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-6 py-3 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-400"
+          >
+            Buka Sesi JupyterLab / Web Tunnel
+            <ExternalLink className="h-4 w-4" />
+          </a>
+          <p className="text-center text-xs text-slate-400">
+            Akses terus melalui pelayar menggunakan pautan selamat Cloudflare Tunnel / HTTPS.
+          </p>
+        </div>
       ) : (
         <p className="pt-1 text-xs text-slate-400">
           Langkah 3 — Buka aplikasi <strong className="text-slate-200">{labelSoftware}</strong>{' '}
-          di peranti anda dan tampal maklumat akses di atas untuk memulakan sambungan.
+          (atau terminal SSH) di peranti anda dan tampal maklumat akses di atas untuk
+          memulakan sambungan.
         </p>
       )}
     </div>

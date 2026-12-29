@@ -16,9 +16,11 @@ import {
 import {
   createMediaUpload,
   endFlexibleSessionAtomic,
+  enforceExpiredSessions,
   getAdminOverview,
   getApprovedMarketplaceListings,
   getHostDashboardData,
+  getListingAndActiveSessionForAgent,
   getMediaUploadById,
   getSessionDetail,
   getUserSessions,
@@ -48,6 +50,20 @@ function verifyMediaSignature(mediaId: number, expStr: string, sig: string): boo
   const payload = `${mediaId}.${exp}`;
   const expected = crypto.createHmac('sha256', MEDIA_SECRET).update(payload).digest('hex');
   const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function generateAgentToken(listingId: number, hostId: number): string {
+  const payload = `agent:${listingId}:${hostId}`;
+  return crypto.createHmac('sha256', MEDIA_SECRET).update(payload).digest('hex');
+}
+
+function verifyAgentToken(listingId: number, hostId: number, provided: string): boolean {
+  if (!provided) return false;
+  const expected = generateAgentToken(listingId, hostId);
+  const a = Buffer.from(provided);
   const b = Buffer.from(expected);
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
@@ -99,7 +115,15 @@ const createSessionSchema = z.object({
 });
 
 const startSessionSchema = z.object({
-  remoteSoftware: z.enum(['Parsec', 'RustDesk', 'Moonlight', 'AnyDesk', 'Lain-lain']),
+  remoteSoftware: z.enum([
+    'RustDesk',
+    'Sunshine + Moonlight',
+    'SSH / JupyterLab',
+    'Moonlight',
+    'Parsec',
+    'AnyDesk',
+    'Lain-lain',
+  ]),
   remoteCredentials: z.string().trim().min(4).max(300),
 });
 
@@ -115,6 +139,7 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/marketplace/listings', async (_req, res) => {
   try {
+    await enforceExpiredSessions();
     const rows = await getApprovedMarketplaceListings();
     const mapped = rows.map((row) => ({
       ...row,
@@ -360,6 +385,7 @@ app.post('/api/wallet/payout', requireAuth, async (req: AuthRequest, res) => {
 
 app.get('/api/host/dashboard', requireAuth, async (req: AuthRequest, res) => {
   try {
+    await enforceExpiredSessions();
     const data = await getHostDashboardData(req.profile!.id);
     res.json({
       listings: data.listings.map((l) => ({
@@ -463,10 +489,117 @@ app.patch('/api/host/listings/:id/availability', requireAuth, async (req: AuthRe
   }
 });
 
+app.get('/api/host/listings/:id/agent-token', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const listingId = Number(req.params['id']);
+    if (!Number.isInteger(listingId) || listingId <= 0) {
+      res.status(400).json({ error: 'ID perkakasan tidak sah.' });
+      return;
+    }
+
+    const [listing] = await db
+      .select({ id: listings.id, hostId: listings.hostId })
+      .from(listings)
+      .where(and(eq(listings.id, listingId), eq(listings.hostId, req.profile!.id)))
+      .limit(1);
+
+    if (!listing) {
+      res.status(404).json({ error: 'Perkakasan tidak ditemui.' });
+      return;
+    }
+
+    const token = generateAgentToken(listing.id, listing.hostId);
+    res.json({
+      listingId: listing.id,
+      token,
+      statusPath: `/api/agent/listings/${listing.id}/status`,
+    });
+  } catch (error) {
+    console.error('Agent token fetch error:', error);
+    res.status(500).json({ error: 'Gagal menjana token ejen.' });
+  }
+});
+
+app.get('/api/agent/listings/:id/status', async (req, res) => {
+  try {
+    const listingId = Number(req.params['id']);
+    if (!Number.isInteger(listingId) || listingId <= 0) {
+      res.status(400).json({ error: 'ID perkakasan tidak sah.' });
+      return;
+    }
+
+    const authHeader = req.headers.authorization;
+    const headerToken = req.headers['x-agent-token'];
+    const token =
+      typeof headerToken === 'string' && headerToken.trim()
+        ? headerToken.trim()
+        : authHeader && authHeader.startsWith('Bearer ')
+          ? authHeader.slice('Bearer '.length).trim()
+          : '';
+
+    if (!token) {
+      res.status(401).json({ error: 'Token ejen diperlukan.' });
+      return;
+    }
+
+    await enforceExpiredSessions();
+    const record = await getListingAndActiveSessionForAgent(listingId);
+    if (!record) {
+      res.status(404).json({ error: 'Perkakasan tidak ditemui.' });
+      return;
+    }
+
+    if (!verifyAgentToken(record.listing.id, record.listing.hostId, token)) {
+      res.status(403).json({ error: 'Token ejen tidak sah.' });
+      return;
+    }
+
+    const active = record.activeSession;
+    if (!active || !active.startedAt) {
+      res.json({
+        listingId: record.listing.id,
+        active: false,
+        sessionId: null,
+        command: 'CUTOFF',
+        secondsRemaining: 0,
+        remoteSoftware: null,
+        suggestedNewPassword: crypto.randomBytes(9).toString('base64url'),
+      });
+      return;
+    }
+
+    const elapsedSeconds = Math.max(
+      0,
+      (Date.now() - new Date(active.startedAt).getTime()) / 1000,
+    );
+    const maxDurationSeconds = active.maxSessionHours * 3600;
+    const hourlyRate = Number(active.hourlyRate);
+    const walletSeconds =
+      hourlyRate > 0 ? Math.floor((Number(active.renterBalance) / hourlyRate) * 3600) : 0;
+    const limitSeconds = Math.max(0, Math.min(maxDurationSeconds, walletSeconds));
+    const secondsRemaining = Math.max(0, Math.floor(limitSeconds - elapsedSeconds));
+
+    res.json({
+      listingId: record.listing.id,
+      active: true,
+      sessionId: active.id,
+      command: secondsRemaining > 0 ? 'KEEP_ALIVE' : 'CUTOFF',
+      secondsRemaining,
+      remoteSoftware: active.remoteSoftware,
+      suggestedNewPassword:
+        secondsRemaining > 0 ? null : crypto.randomBytes(9).toString('base64url'),
+    });
+  } catch (error) {
+    console.error('Agent status error:', error);
+    res.status(500).json({ error: 'Gagal menyemak status sesi ejen.' });
+  }
+});
+
 // ======================== FLEXIBLE SESSIONS ========================
 
 app.get('/api/sessions/mine', requireAuth, async (req: AuthRequest, res) => {
   try {
+    await enforceExpiredSessions();
     const rows = await getUserSessions(req.profile!.id);
     res.json({
       sessions: rows.map((s) => ({
@@ -554,6 +687,7 @@ app.get('/api/sessions/:id', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
 
+    await enforceExpiredSessions();
     const detail = await getSessionDetail(
       sessionId,
       req.profile!.id,

@@ -1,4 +1,5 @@
 export type TierType = 'tier_1' | 'tier_2' | 'tier_3';
+export type UseCaseCategory = 'AI' | 'Workstation' | 'Gaming' | 'Awan';
 export type UserRole = 'user' | 'admin';
 export type ListingStatus = 'pending' | 'approved' | 'rejected';
 export type TransactionType = 'topup' | 'session_charge' | 'host_earning' | 'payout';

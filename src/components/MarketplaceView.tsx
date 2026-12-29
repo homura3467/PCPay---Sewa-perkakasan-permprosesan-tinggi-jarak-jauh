@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Cpu, Search, ServerOff, X } from 'lucide-react';
-import type { Listing, Profile, TierType } from '../types.ts';
-import { formatRM, TIER_DESC, TIER_LABELS } from '../lib/format.ts';
+import type { Listing, Profile, UseCaseCategory } from '../types.ts';
+import { formatRM, TIER_LABELS } from '../lib/format.ts';
+import { computeAutoTier, USE_CASE_DESC, USE_CASE_LABEL } from '../lib/tiering.ts';
 
 interface MarketplaceViewProps {
   listings: Listing[];
@@ -18,15 +19,16 @@ interface MarketplaceViewProps {
   onRetry: () => void;
 }
 
-type FilterTier = 'all' | TierType;
+type FilterCategory = 'all' | UseCaseCategory;
 
 const HERO_IMAGE = '/src/assets/images/hero_workstation_rig_1798299994796.jpg';
 
-const FILTER_OPTIONS: { id: FilterTier; label: string }[] = [
-  { id: 'all', label: 'Semua Tier' },
-  { id: 'tier_1', label: 'Tier 1: Asas' },
-  { id: 'tier_2', label: 'Tier 2: Pertengahan' },
-  { id: 'tier_3', label: 'Tier 3: Berkuasa Tinggi' },
+const FILTER_OPTIONS: { id: FilterCategory; label: string }[] = [
+  { id: 'all', label: 'Semua' },
+  { id: 'AI', label: 'AI & LLM' },
+  { id: 'Workstation', label: 'Workstation' },
+  { id: 'Gaming', label: 'Gaming' },
+  { id: 'Awan', label: 'Awan' },
 ];
 
 export function MarketplaceView({
@@ -40,7 +42,7 @@ export function MarketplaceView({
   onGoHost,
   onRetry,
 }: MarketplaceViewProps) {
-  const [selectedTier, setSelectedTier] = useState<FilterTier>('all');
+  const [selectedCategory, setSelectedCategory] = useState<FilterCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -50,29 +52,45 @@ export function MarketplaceView({
     listing: Listing;
   } | null>(null);
 
+  const enrichedListings = useMemo(
+    () =>
+      listings.map((item) => ({
+        item,
+        tierInfo: computeAutoTier({
+          cpu: item.cpu,
+          gpu: item.gpu,
+          ram: item.ram,
+          fallbackTier: item.tier,
+        }),
+      })),
+    [listings],
+  );
+
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return listings.filter((item) => {
-      const matchTier = selectedTier === 'all' || item.tier === selectedTier;
+    return enrichedListings.filter(({ item, tierInfo }) => {
+      const matchCategory =
+        selectedCategory === 'all' || tierInfo.categories.includes(selectedCategory);
       const matchQuery =
         !q ||
         item.title.toLowerCase().includes(q) ||
         item.cpu.toLowerCase().includes(q) ||
         item.gpu.toLowerCase().includes(q) ||
         item.ram.toLowerCase().includes(q) ||
-        (item.hostName ?? '').toLowerCase().includes(q);
-      return matchTier && matchQuery;
+        (item.hostName ?? '').toLowerCase().includes(q) ||
+        tierInfo.categories.some((c) => c.toLowerCase().includes(q));
+      return matchCategory && matchQuery;
     });
-  }, [listings, selectedTier, searchQuery]);
+  }, [enrichedListings, selectedCategory, searchQuery]);
 
   const lowestRate = useMemo(() => {
     if (listings.length === 0) return 0;
     return Math.min(...listings.map((l) => l.hourlyRate));
   }, [listings]);
 
-  const maxTierCount = useMemo(
-    () => listings.filter((l) => l.tier === 'tier_3').length,
-    [listings],
+  const aiReadyCount = useMemo(
+    () => enrichedListings.filter(({ tierInfo }) => tierInfo.categories.includes('AI')).length,
+    [enrichedListings],
   );
 
   const handleRent = async (listing: Listing) => {
@@ -173,9 +191,9 @@ export function MarketplaceView({
           </p>
         </div>
         <div>
-          <p className="text-xs text-slate-400">Tier 3 berkuasa tinggi</p>
+          <p className="text-xs text-slate-400">Sedia AI / VRAM tinggi</p>
           <p className="mt-1 font-mono text-2xl font-semibold text-white tabular-nums">
-            {maxTierCount}
+            {aiReadyCount}
           </p>
         </div>
         <div>
@@ -227,9 +245,12 @@ export function MarketplaceView({
               Sambung &amp; Siapkan Kerja
             </h3>
             <p className="text-sm leading-relaxed text-slate-400">
-              Buka perisian percuma Parsec atau RustDesk di peranti anda, masukkan maklumat
-              akses tersebut, dan terus kawal komputer berkuasa tinggi itu dari jauh. Klik
-              &ldquo;Tamat Sesi&rdquo; apabila selesai untuk menghentikan kiraan bil.
+              Sambung menggunakan perisian sumber terbuka percuma seperti{' '}
+              <strong className="text-slate-200">Sunshine + Moonlight</strong>,{' '}
+              <strong className="text-slate-200">RustDesk</strong>, atau{' '}
+              <strong className="text-slate-200">SSH / JupyterLab</strong> untuk tugas AI
+              dan coding. Klik &ldquo;Tamat Sesi&rdquo; apabila selesai (atau Auto-Cutoff
+              akan menghentikan bil secara automatik apabila had dicapai).
             </p>
           </div>
         </div>
@@ -241,17 +262,17 @@ export function MarketplaceView({
           <div
             className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-800 bg-[#111827] p-1"
             role="tablist"
-            aria-label="Penapis Tier perkakasan"
+            aria-label="Penapis kategori kegunaan perkakasan"
           >
             {FILTER_OPTIONS.map((opt) => {
-              const active = selectedTier === opt.id;
+              const active = selectedCategory === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setSelectedTier(opt.id)}
+                  onClick={() => setSelectedCategory(opt.id)}
                   className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm ${
                     active
                       ? 'bg-slate-800 text-cyan-300'
@@ -319,9 +340,10 @@ export function MarketplaceView({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((item) => {
+            {filtered.map(({ item, tierInfo }) => {
               const imgSrc = item.imageUrl || HERO_IMAGE;
               const isOwn = profile?.id === item.hostId;
+              const primaryCategory = tierInfo.categories[0];
               return (
                 <article
                   key={item.id}
@@ -351,19 +373,22 @@ export function MarketplaceView({
                     </div>
 
                     <div className="space-y-4 p-5 pt-2">
-                      {/* Zero-pill quiet metadata line */}
+                      {/* Zero-pill quiet metadata line with auto-tier categories */}
                       <div className="space-y-1">
                         <p className="text-xs text-slate-400">
-                          <span>{TIER_LABELS[item.tier]}</span>
+                          <span className="text-cyan-400">
+                            {tierInfo.categories.map((c) => USE_CASE_LABEL[c]).join(' · ')}
+                          </span>
                           <span className="mx-1.5" aria-hidden="true">·</span>
                           <span className="text-emerald-400">Tersedia</span>
-                          <span className="mx-1.5" aria-hidden="true">·</span>
-                          <span>{item.hostName || 'Hos'}</span>
                         </p>
                         <h3 className="line-clamp-1 text-lg font-semibold text-white">
                           {item.title}
                         </h3>
-                        <p className="text-xs text-slate-500">{TIER_DESC[item.tier]}</p>
+                        <p className="text-xs text-slate-500">
+                          {TIER_LABELS[item.tier]} · Hos: {item.hostName || 'Hos'} ·{' '}
+                          {USE_CASE_DESC[primaryCategory]}
+                        </p>
                       </div>
 
                       {/* Clean tabular spec rows with hairline dividers */}
