@@ -1,6 +1,41 @@
+import { useEffect, useState } from 'react';
 import { Cpu, Download, Server, ShieldOff } from 'lucide-react';
 
 export function HostHelperScripts() {
+  const [rustdeskCfg, setRustdeskCfg] = useState<{ host: string; key: string }>({
+    host: '',
+    key: '',
+  });
+  const [copiedKey, setCopiedKey] = useState<'host' | 'pub' | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/config/public')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { rustdeskServerHost?: string; rustdeskPublicKey?: string } | null) => {
+        if (!active || !data) return;
+        setRustdeskCfg({
+          host: (data.rustdeskServerHost ?? '').trim(),
+          key: (data.rustdeskPublicKey ?? '').trim(),
+        });
+      })
+      .catch(() => {
+        // Optional public config
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const copyValue = async (val: string, field: 'host' | 'pub') => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedKey(field);
+      window.setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      // Clipboard API may be restricted
+    }
+  };
   const downloadScript = (filename: string, content: string) => {
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -46,7 +81,7 @@ Mod 1 — Imbas perkakasan & jana JSON (lalai):
 
 Mod 2 — Daemon pemantauan Auto-Cutoff berterusan:
     python kiraKuasa_agent.py --watch --url https://DOMAIN_ANDA --listing ID --token TOKEN
-    (Pilihan: --docker-container kirakuasa-sandbox --interval 15)
+    (Pilihan: --docker-container kirakuasa-sandbox --rotate-rustdesk-password --interval 15)
 """
 import argparse
 import json
@@ -150,7 +185,30 @@ def terminate_remote_apps(docker_container=None):
         )
 
 
-def watch_listing(base_url, listing_id, token, interval=15, docker_container=None):
+def rotate_rustdesk_password(new_password):
+    """Tukar kata laluan tetap RustDesk secara selamat melalui CLI (tanpa shell=True)."""
+    if not new_password:
+        return False
+    candidates = ["rustdesk"]
+    if platform.system().lower() == "windows":
+        candidates.append(r"C:\Program Files\RustDesk\rustdesk.exe")
+
+    for exe in candidates:
+        try:
+            proc = subprocess.run(
+                [exe, "--password", new_password],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            )
+            if proc.returncode == 0:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def watch_listing(base_url, listing_id, token, interval=15, docker_container=None, rotate_rustdesk=False):
     endpoint = f"{base_url.rstrip('/')}/api/agent/listings/{listing_id}/status"
     was_active = False
     print(f"[KiraKuasa Agent] Memantau listing #{listing_id} setiap {interval}s...")
@@ -176,7 +234,12 @@ def watch_listing(base_url, listing_id, token, interval=15, docker_container=Non
                 new_pw = data.get("suggestedNewPassword")
                 print("[AUTO-CUTOFF] Sesi tamat! Menutup aplikasi sambungan jauh...")
                 terminate_remote_apps(docker_container)
-                if new_pw:
+                if rotate_rustdesk and new_pw:
+                    if rotate_rustdesk_password(new_pw):
+                        print("[KESELAMATAN] Kata laluan RustDesk berjaya ditukar secara automatik.")
+                    else:
+                        print(f"[PERINGATAN] Gagal tukar automatik (perlu hak admin). Kata laluan baharu: {new_pw}")
+                elif new_pw:
                     print(f"[KESELAMATAN] Cadangan kata laluan sementara baharu: {new_pw}")
             else:
                 print("[MENUNGGU] Tiada sesi aktif buat masa ini.")
@@ -195,13 +258,21 @@ def main():
     parser.add_argument("--token", type=str, help="Token ejen HMAC dari Papan Pemuka Penjual")
     parser.add_argument("--interval", type=int, default=15, help="Sela semakan dalam saat")
     parser.add_argument("--docker-container", type=str, default=None, help="Nama kontena Docker untuk dihentikan")
+    parser.add_argument("--rotate-rustdesk-password", action="store_true", help="Tukar kata laluan RustDesk automatik melalui CLI ketika CUTOFF")
     args = parser.parse_args()
 
     if args.watch:
         if not args.url or not args.listing or not args.token:
             print("Penggunaan: --watch --url URL --listing ID --token TOKEN", file=sys.stderr)
             sys.exit(1)
-        watch_listing(args.url, args.listing, args.token, args.interval, args.docker_container)
+        watch_listing(
+            args.url,
+            args.listing,
+            args.token,
+            args.interval,
+            args.docker_container,
+            args.rotate_rustdesk_password,
+        )
     else:
         print(json.dumps(scan_hardware(), indent=2))
 
@@ -339,17 +410,80 @@ services:
         </button>
       </div>
 
+      {(rustdeskCfg.host || rustdeskCfg.key) && (
+        <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-950/15 p-4 text-xs">
+          <p className="font-semibold text-emerald-300">
+            Konfigurasi Pelayan RustDesk Self-Hosted Aktif ($0)
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {rustdeskCfg.host && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2">
+                <span className="truncate font-mono text-slate-200">
+                  ID Server: {rustdeskCfg.host}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyValue(rustdeskCfg.host, 'host')}
+                  className="shrink-0 text-cyan-400 hover:underline"
+                >
+                  {copiedKey === 'host' ? 'Disalin' : 'Salin'}
+                </button>
+              </div>
+            )}
+            {rustdeskCfg.key && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2">
+                <span className="truncate font-mono text-slate-200">
+                  Key: {rustdeskCfg.key}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyValue(rustdeskCfg.key, 'pub')}
+                  className="shrink-0 text-cyan-400 hover:underline"
+                >
+                  {copiedKey === 'pub' ? 'Disalin' : 'Salin'}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800/80 bg-slate-950/50 px-4 py-3 text-xs text-slate-400">
         <span>
-          Perlukan tangkap layar Task Manager manual untuk semakan Admin?
+          Perlukan panduan Tailscale / Cloudflare Tunnel atau skrip Task Manager manual?
         </span>
-        <button
-          type="button"
-          onClick={handleDownloadSpecScript}
-          className="font-medium text-cyan-400 hover:text-cyan-300 hover:underline"
-        >
-          Muat turun 1_Semak_Spek_PC.bat
-        </button>
+        <div className="flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            onClick={() => {
+              const guide = `PANDUAN RANGKAIAN SELAMAT $0 (TANPA PORT FORWARDING)
+===================================================
+
+Pilihan A: Cloudflare Tunnel (JupyterLab / Web — Percuma tanpa had)
+1. Pasang cloudflared: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+2. Jalankan kontena JupyterLab (ai-sandbox-compose.yml) pada port 127.0.0.1:8888.
+3. Jalankan: cloudflared tunnel --url http://127.0.0.1:8888
+4. Tampal pautan HTTPS yang diberikan bersama JUPYTER_TOKEN ke dalam bilik sesi.
+
+Pilihan B: Tailscale (SSH / RustDesk LAN — Percuma sehingga 100 peranti)
+1. Daftar akaun percuma di https://tailscale.com dan pasang pada PC hos.
+2. Jalankan: tailscale up
+3. Kongsi akses hanya kepada peranti/IP sementara yang diperlukan dan batalkan selepas sesi tamat.
+`;
+              downloadScript('panduan-tunnel-tailscale-cloudflare.txt', guide);
+            }}
+            className="font-medium text-emerald-400 hover:text-emerald-300 hover:underline"
+          >
+            Muat turun Panduan Tunnel ($0)
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadSpecScript}
+            className="font-medium text-cyan-400 hover:text-cyan-300 hover:underline"
+          >
+            Muat turun 1_Semak_Spek_PC.bat
+          </button>
+        </div>
       </div>
     </div>
   );

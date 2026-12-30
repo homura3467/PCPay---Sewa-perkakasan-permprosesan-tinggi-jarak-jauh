@@ -137,6 +137,13 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/config/public', (_req, res) => {
+  res.json({
+    rustdeskServerHost: (process.env['RUSTDESK_SERVER_HOST'] ?? '').trim(),
+    rustdeskPublicKey: (process.env['RUSTDESK_PUBLIC_KEY'] ?? '').trim(),
+  });
+});
+
 app.get('/api/marketplace/listings', async (_req, res) => {
   try {
     await enforceExpiredSessions();

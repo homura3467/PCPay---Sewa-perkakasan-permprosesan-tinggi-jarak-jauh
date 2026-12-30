@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, Eye, EyeOff, Terminal } from 'lucide-react';
 import { isSafeHttpUrl } from '../lib/tiering.ts';
 
@@ -44,12 +44,36 @@ export function RemoteConnectCard({
   remotePassword,
   rawCredentials,
 }: RemoteConnectCardProps) {
-  const [copiedKey, setCopiedKey] = useState<'id' | 'pass' | 'raw' | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'id' | 'pass' | 'raw' | 'host' | 'pub' | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [rustdeskCfg, setRustdeskCfg] = useState<{ host: string; key: string }>({
+    host: '',
+    key: '',
+  });
 
   const labelSoftware = software || 'RustDesk';
   const lowerSw = labelSoftware.toLowerCase();
   const isRustDesk = lowerSw.includes('rustdesk');
+
+  useEffect(() => {
+    if (!isRustDesk) return;
+    let active = true;
+    fetch('/api/config/public')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { rustdeskServerHost?: string; rustdeskPublicKey?: string } | null) => {
+        if (!active || !data) return;
+        setRustdeskCfg({
+          host: (data.rustdeskServerHost ?? '').trim(),
+          key: (data.rustdeskPublicKey ?? '').trim(),
+        });
+      })
+      .catch(() => {
+        // Optional config; silently ignore when unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [isRustDesk]);
   const isParsec = lowerSw.includes('parsec');
   const isMoonlight = lowerSw.includes('moonlight') || lowerSw.includes('sunshine');
   const isSshJupyter = lowerSw.includes('ssh') || lowerSw.includes('jupyter');
@@ -83,7 +107,7 @@ export function RemoteConnectCard({
             note: 'Muat turun perisian sumber terbuka percuma RustDesk (mudah alih, tanpa perlu pasang).',
           };
 
-  const copyText = async (value: string, key: 'id' | 'pass' | 'raw') => {
+  const copyText = async (value: string, key: 'id' | 'pass' | 'raw' | 'host' | 'pub') => {
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
@@ -230,6 +254,54 @@ export function RemoteConnectCard({
           </div>
         )}
       </div>
+
+      {/* Konfigurasi pelayan RustDesk self-hosted jika ditetapkan oleh Admin */}
+      {isRustDesk && (rustdeskCfg.host || rustdeskCfg.key) && (
+        <div className="space-y-2 rounded-lg border border-slate-800/80 bg-[#111827] p-4">
+          <p className="text-xs font-medium text-emerald-400">
+            Pelayan RustDesk Self-Hosted ($0)
+          </p>
+          <p className="text-xs text-slate-400">
+            Tetapkan nilai berikut di Settings → Network → ID/Relay Server dalam RustDesk.
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {rustdeskCfg.host && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500">ID Server</p>
+                  <p className="truncate font-mono text-xs text-slate-100">
+                    {rustdeskCfg.host}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyText(rustdeskCfg.host, 'host')}
+                  className="shrink-0 rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+                >
+                  {copiedKey === 'host' ? 'Disalin' : 'Salin'}
+                </button>
+              </div>
+            )}
+            {rustdeskCfg.key && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500">Public Key</p>
+                  <p className="truncate font-mono text-xs text-slate-100">
+                    {rustdeskCfg.key}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyText(rustdeskCfg.key, 'pub')}
+                  className="shrink-0 rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+                >
+                  {copiedKey === 'pub' ? 'Disalin' : 'Salin'}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Langkah 3: Lancar terus (deep link RustDesk / pautan JupyterLab selamat) */}
       {rustDeskDeepLink ? (
